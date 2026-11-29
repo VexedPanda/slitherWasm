@@ -15,8 +15,8 @@
 // - First install: downloads the manifest and every precached file (in the background, after the page has loaded).
 //   Installs from before this scheme (caches named slither-offline-<version>, one per build) are migrated: any file
 //   whose contents match the new manifest's hash is copied over instead of being downloaded again.
-// - Updates only happen when the user asks. Launching downloads nothing but sw.js (which the browser byte-compares)
-//   and, at most once a day, the small manifest, to see whether there's a newer build. If there is, the page offers it,
+// - Updates only happen when the user asks. Opening (loading) the app downloads nothing but sw.js (which the browser
+//   byte-compares) and the small manifest, to see whether there's a newer build. If there is, the page offers it,
 //   with the size of the files that would actually need downloading. Applying it downloads only the files whose hashes
 //   aren't stored yet (precached files, and changed versions of on-demand files that were in use), switches the active
 //   manifest in one write once every file is present, deletes stored files that no manifest references, and tells the
@@ -34,8 +34,9 @@ const OLD_CACHE_PREFIX = 'slither-offline-';
 const MANIFEST_PATH = 'offline-manifest.json';
 // Must match vite-plugin-offline.js
 const HASH_LENGTH = 16;
-// How often the page may look for a newer build
-const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
+// The page looks for a newer build each time the app is opened; this only stops repeated checks in quick succession
+// (e.g. several tabs, or reloads)
+const CHECK_INTERVAL = 60 * 1000;
 const PARALLEL_DOWNLOADS = 4;
 
 const SCOPE = new URL(self.registration.scope);
