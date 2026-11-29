@@ -3,8 +3,8 @@ import { TReadOnlyProperty, TinyProperty } from 'scenerystack/axon';
 // Registers the service worker (offline/sw.js, copied to sw.js when building) that lets the site work offline, and
 // relays what it says about updates. Only in builds, since the dev server doesn't have one.
 //
-// Updates are never downloaded on their own (see sw.js): the worker looks for a newer build at most once a day (by
-// fetching a small manifest), and the page offers it (see OfflineUpdateNode.ts). Applying it downloads the changed
+// Updates are never downloaded on their own (see sw.js): the worker looks for a newer build each time the app is opened
+// (by fetching a small manifest), and the page offers it (see OfflineUpdateNode.ts). Applying it downloads the changed
 // files, then the worker switches to the new build and the page reloads.
 
 export type OfflineUpdateStatus =
@@ -88,7 +88,7 @@ export const registerServiceWorker = (): void => {
         navigator.serviceWorker
           .register(new URL('sw.js', document.baseURI))
           .then(() => {
-            // Hear about updates (the worker only fetches anything if it hasn't checked in a day). Uncontrolled pages
+            // Hear about updates (the worker checks for a newer build, unless it did a moment ago). Uncontrolled pages
             // (the first visit) have just installed the latest build anyway.
             postToWorker({ type: 'status' });
           })

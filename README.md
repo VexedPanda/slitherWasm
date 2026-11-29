@@ -23,11 +23,11 @@ Playing and creating puzzles works offline once a page has been opened, and upda
   cached the first time they're used, so they work offline after that.
 - Files are stored by content hash, and the service worker serves exactly the files of the installed build's manifest
   (chunk names aren't content-hashed, so this keeps a page from mixing two builds).
-- At most once a day, the play page fetches the manifest (about 6 KB, bypassing the HTTP cache) to see whether there's a
-  newer build. If there is, it shows "Update available (size)", the size of the files whose contents changed. Tapping
-  it downloads only those (plus changed versions of on-demand files already in use, e.g. the scanner), switches to the
-  new build once everything is there, deletes files no longer referenced, and reloads. Until then the installed version
-  keeps working, offline too.
+- Each time the app is opened (at most once a minute), the play page fetches the manifest (about 6 KB, bypassing the
+  HTTP cache) to see whether there's a newer build. If there is, it shows "Update available (size)", the size of the
+  files whose contents changed. Tapping it downloads only those (plus changed versions of on-demand files already in
+  use, e.g. the scanner), switches to the new build once everything is there, deletes files no longer referenced, and
+  reloads. Until then the installed version keeps working, offline too.
 - Installs from before this scheme (one cache per build) are migrated on their first update, reusing every file whose
   contents still match.
 
