@@ -1,8 +1,11 @@
 // Makes the site work offline:
 // - Serves/emits the files Tesseract.js (puzzle scanning) would otherwise load from a CDN (its worker, its WebAssembly
 //   core, and the English training data) under `tesseract/`, see src/scan/scanFaceValues.ts.
-// - Writes a service worker (offline/sw.js, registered by src/offline/registerServiceWorker.ts) that precaches what's
-//   needed to play and create puzzles. Everything else (the scanner, other pages) is cached when first used.
+// - Copies the service worker (offline/sw.js, registered by src/offline/registerServiceWorker.ts) to sw.js unchanged, and
+//   writes offline-manifest.json, which lists every file of the build with a hash of its contents and its size, and
+//   which files to precache (what's needed to play and create puzzles). Everything else (the scanner, other pages) is
+//   cached when first used. sw.js stays byte-identical across builds, so deploys don't make browsers install anything;
+//   the app looks at the (small) manifest instead, and downloads changed files only when the user asks (see sw.js).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,6 +29,11 @@ const tesseractFiles = () => {
     'eng.traineddata.gz': path.join(engDir, '4.0.0_best_int/eng.traineddata.gz'),
   };
 };
+
+const MANIFEST = 'offline-manifest.json';
+
+// Hash of a file's contents, as sw.js computes it (SHA-256, truncated to HASH_LENGTH hex digits there)
+const hashOf = (contents) => createHash('sha256').update(contents).digest('hex').slice(0, 16);
 
 // Pages to precache, with what they can load
 const PRECACHED_PAGES = ['play.html'];
@@ -122,22 +130,27 @@ export default function offline() {
       const publicFiles = config.publicDir ? listFiles(config.publicDir) : [];
       const precache = getReachableFiles(bundle, publicFiles).sort();
 
-      const hash = createHash('sha256');
-      for (const file of precache) {
-        hash.update(file);
-        hash.update(fs.readFileSync(path.join(outDir, file)));
+      fs.copyFileSync(path.join(import.meta.dirname, 'sw.js'), path.join(outDir, 'sw.js'));
+
+      // Every file the site has (so files loaded on demand are also served from the same build), except the service
+      // worker and the manifest themselves
+      const files = {};
+      for (const file of listFiles(outDir).sort()) {
+        if (file !== 'sw.js' && file !== MANIFEST) {
+          const contents = fs.readFileSync(path.join(outDir, file));
+          files[file] = { hash: hashOf(contents), size: contents.length };
+        }
       }
-      const version = hash.digest('hex').slice(0, 16);
+      const version = hashOf(
+        Object.entries(files)
+          .map(([file, { hash }]) => `${file} ${hash}\n`)
+          .join(''),
+      );
+      fs.writeFileSync(path.join(outDir, MANIFEST), JSON.stringify({ version, precache, files }));
 
-      const template = fs.readFileSync(path.join(import.meta.dirname, 'sw.js'), 'utf8');
-      const serviceWorker = template
-        .replace('__VERSION__', JSON.stringify(version))
-        .replace('__PRECACHE__', JSON.stringify(precache, null, 2));
-      fs.writeFileSync(path.join(outDir, 'sw.js'), serviceWorker);
-
-      const totalBytes = precache.reduce((sum, file) => sum + fs.statSync(path.join(outDir, file)).size, 0);
+      const totalBytes = precache.reduce((sum, file) => sum + files[file].size, 0);
       config.logger.info(
-        `[offline] sw.js precaches ${precache.length} files (${(totalBytes / 1024 / 1024).toFixed(1)} MB), version ${version}`,
+        `[offline] ${MANIFEST} lists ${Object.keys(files).length} files, precaching ${precache.length} (${(totalBytes / 1024 / 1024).toFixed(1)} MB), version ${version}`,
       );
     },
   };
