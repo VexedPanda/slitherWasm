@@ -70,13 +70,13 @@ const getDirectionIndex = (vector: Vector2): number => {
   return (((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8) as number;
 };
 
-const joinList = (items: string[]): string => {
+const joinList = (items: string[], conjunction = 'and'): string => {
   if (items.length <= 1) {
     return items.join('');
   } else if (items.length === 2) {
-    return `${items[0]} and ${items[1]}`;
+    return `${items[0]} ${conjunction} ${items[1]}`;
   } else {
-    return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+    return `${items.slice(0, -1).join(', ')}, ${conjunction} ${items[items.length - 1]}`;
   }
 };
 
@@ -414,12 +414,20 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
   const colourLinks: ColourLink[] = [];
   const sectorFacts = new Map<TSector, number>();
   let contradiction = false;
+  // A rule broken while following an assumption (see explainByContradiction), and the facts that break it
+  let broken: { text: string; premises: number[] } | null = null;
 
   const addEdgeFact = (edge: TEdge, value: EdgeValue, premises: number[], step: number | null): void => {
     const existing = edgeFacts.get(edge);
     if (existing !== undefined) {
       if ((facts[existing] as { value: EdgeValue }).value !== value) {
         contradiction = true;
+        // Kept (but not as the edge's value) so the clash can be explained
+        const id = facts.push({ kind: 'edge', edge, value, premises, step }) - 1;
+        broken ??= {
+          text: `${namer.edge(edge)} would need to both have a line and not have one`,
+          premises: [existing, id],
+        };
       }
       return;
     }
@@ -728,7 +736,7 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
           const step = addStep(
             value === 0 ?
               `${capitalize(namer.cell(face))} is a 0, so none of its edges can have lines.`
-            : `${capitalize(namer.cell(face))} already has its ${linesPhrase(value)}${lines.length ? ` (${namer.edges(lines, face)})` : ''}, so its other edges can't have lines: ${namer.edges(unknown, face)}.`,
+            : `${capitalize(namer.cell(face))} already has its ${linesPhrase(value)}, so ${namer.ownEdges(unknown, face, 'its')} can't have lines.`,
             premises,
           );
           unknown.forEach((edge) => addEdgeFact(edge, 'x', premises, step));
@@ -736,7 +744,7 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
         }
         if (lines.length + unknown.length === value) {
           const step = addStep(
-            `${capitalize(namer.cell(face))} needs ${linesPhrase(value)}, and ${xs.length ? `with X's on ${namer.edges(xs, face)} ` : ''}only ${numberWord(unknown.length + lines.length)} of its edges can still have one, so ${namer.edges(unknown, face)} must have lines.`,
+            `${capitalize(namer.cell(face))} needs ${linesPhrase(value)}${xs.length ? ` and ${namer.ownEdges(xs, face, 'its')} ${xs.length === 1 ? 'has an X' : "have X's"}` : ''}, so ${namer.ownEdges(unknown, face, 'its')} must have lines.`,
             premises,
           );
           unknown.forEach((edge) => addEdgeFact(edge, 'line', premises, step));
@@ -758,7 +766,7 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
         if (lines.length === 2) {
           const premises = lines.map((edge) => edgeFacts.get(edge)!);
           const step = addStep(
-            `Two lines already meet at ${namer.corner(vertex)} (${namer.edges(lines)}), and the loop can't branch, so the other edges there can't have lines: ${namer.edges(unknown)}.`,
+            `${capitalize(namer.edges(lines))} already meet at ${namer.corner(vertex)} and the loop can't branch, so ${namer.edges(unknown)} can't have lines.`,
             premises,
           );
           unknown.forEach((edge) => addEdgeFact(edge, 'x', premises, step));
@@ -873,8 +881,12 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
                 `${capitalize(name)} needs ${linesPhrase(value)} and already has ${numberWord(lines.length)}`
               : `${capitalize(name)} needs ${linesPhrase(value)}`;
             const results = [
-              ...(forcedLines.length ? [`${namer.edges(forcedLines, face)} must have lines`] : []),
-              ...(forcedXs.length ? [`${namer.edges(forcedXs, face)} can't have lines`] : []),
+              ...(forcedLines.length ?
+                [`${namer.edges(forcedLines, face)} must have ${forcedLines.length === 1 ? 'a line' : 'lines'}`]
+              : []),
+              ...(forcedXs.length ?
+                [`${namer.edges(forcedXs, face)} can't have ${forcedXs.length === 1 ? 'a line' : 'lines'}`]
+              : []),
             ];
             const onlyLine =
               value === 1 && !lines.length && subset.length === 1 && subset[0].counts.join() === '1' ?
@@ -966,9 +978,22 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
         const name = namer.cell(face);
         // Describe each case by the edges it leaves out, or by the ones it uses, whichever is shorter
         const byMissing = unknown.length - needed < needed;
-        const describeCase = (c: Case): string => {
-          const edges = byMissing ? unknown.filter((edge) => !c.lineEdges.includes(edge)) : c.lineEdges;
-          return `${byMissing ? 'without' : 'only'} ${namer.ownEdges(edges, face, 'its')}`;
+        const caseEdges = (c: Case) =>
+          byMissing ? unknown.filter((edge) => !c.lineEdges.includes(edge)) : c.lineEdges;
+        const describeCase = (c: Case): string =>
+          `${byMissing ? 'without' : 'only'} ${namer.ownEdges(caseEdges(c), face, 'its')}`;
+        // Several cases at once: "using only its top and bottom, or right and left edges"
+        const describeCases = (group: Case[]): string => {
+          if (group.length === 1) {
+            return describeCase(group[0]);
+          }
+          const directions = group.map((c) =>
+            namer
+              .ownEdges(caseEdges(c), face, '')
+              .trim()
+              .replace(/ edges?$/, ''),
+          );
+          return `${byMissing ? 'without' : 'using only'} its ${joinList(directions, 'or')} ${caseEdges(group[0]).length === 1 ? 'edge' : 'edges'}`;
         };
         const premises = face.vertices.flatMap((vertex) =>
           vertex.edges.filter((edge) => getEdgeValue(edge) !== null).map((edge) => edgeFacts.get(edge)!),
@@ -980,7 +1005,14 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
           !lines.length && unknown.length === face.edges.length ?
             `${capitalize(name)} needs ${numberWord(needed)} of its ${numberWord(unknown.length)} edges.`
           : `${capitalize(name)} needs ${linesPhrase(needed)}${lines.length ? ' more' : ''} from its ${namer.ownEdges(unknown, face, '').trim()}.`;
-        const caseFailures = failed.map((c) => `${capitalize(describeCase(c))}, ${c.failure}.`).join(' ');
+        // Cases that fail the same way are described together
+        const failureGroups = new Map<string, Case[]>();
+        for (const c of failed) {
+          failureGroups.set(c.failure!, [...(failureGroups.get(c.failure!) ?? []), c]);
+        }
+        const caseFailures = [...failureGroups]
+          .map(([failure, group]) => `${capitalize(describeCases(group))}, ${failure}.`)
+          .join(' ');
         const left =
           remaining.length === 1 ?
             `That leaves ${describeCase(remaining[0])}`
@@ -994,8 +1026,12 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
           const shownLines = shown.filter(([, v]) => v === 'line').map(([edge]) => edge);
           const shownXs = shown.filter(([, v]) => v === 'x').map(([edge]) => edge);
           const results = [
-            ...(shownLines.length ? [`${namer.ownEdges(shownLines, face, 'its')} must have lines`] : []),
-            ...(shownXs.length ? [`${namer.ownEdges(shownXs, face, 'its')} can't have lines`] : []),
+            ...(shownLines.length ?
+              [`${namer.ownEdges(shownLines, face, 'its')} must have ${shownLines.length === 1 ? 'a line' : 'lines'}`]
+            : []),
+            ...(shownXs.length ?
+              [`${namer.ownEdges(shownXs, face, 'its')} can't have ${shownXs.length === 1 ? 'a line' : 'lines'}`]
+            : []),
           ];
           return `${intro} ${caseFailures} ${left}, ${joinList(results)}.`;
         }, uniquePremises);
@@ -1048,10 +1084,274 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
     },
   ];
 
-  for (let iteration = 0; iteration < 200 && !contradiction && !allTargetsReached(); iteration++) {
-    if (!deductions.some((deduction) => deduction())) {
+  // A rule the current facts break, if any (only possible while following an assumption)
+  const findBrokenRule = (includeColours = false): { text: string; premises: number[] } | null => {
+    if (broken) {
+      return broken;
+    }
+    const factsOf = (edges: TEdge[]) => edges.map((edge) => edgeFacts.get(edge)!);
+
+    for (const [face, value] of faceValues) {
+      const lines = face.edges.filter((edge) => getEdgeValue(edge) === 'line');
+      const xs = face.edges.filter((edge) => getEdgeValue(edge) === 'x');
+      if (lines.length > value) {
+        return { text: `${namer.cell(face)} would have ${linesPhrase(lines.length)}`, premises: factsOf(lines) };
+      }
+      if (face.edges.length - xs.length < value) {
+        return {
+          text: `${namer.cell(face)} could have at most ${linesPhrase(face.edges.length - xs.length)}`,
+          premises: factsOf(xs),
+        };
+      }
+
+      // Its undecided edges tied together in pairs so that no way of giving it its number is left
+      const unknown = face.edges.filter((edge) => getEdgeValue(edge) === null);
+      if (unknown.length >= 2) {
+        const constraints = getPairConstraints(face, unknown);
+        for (let size = 1; size <= Math.min(2, constraints.length); size++) {
+          const subset = getSubsets(constraints, size).find(
+            (candidate) => getForcedEdges(unknown, value - lines.length, candidate) === null,
+          );
+          if (subset) {
+            const pairTexts = subset.map((constraint) => {
+              const edges = namer.ownEdges(constraint.edges, face, `${namer.cell(face)}'s`);
+              const counts = constraint.counts.join();
+              return (
+                counts === '0,2' ? `${edges} would either both have lines or neither would`
+                : counts === '1' ? `exactly one of ${edges} would have a line`
+                : `of ${edges}, ${sectorAllowedPhrase(constraint.counts)}`
+              );
+            });
+            return {
+              text: `${joinList(pairTexts)}, so ${namer.cell(face)} couldn't have exactly ${linesPhrase(value)}`,
+              premises: [...factsOf([...lines, ...xs]), ...subset.flatMap((constraint) => constraint.premises)],
+            };
+          }
+        }
+      }
+    }
+
+    for (const vertex of relevantVertices) {
+      const lines = vertex.edges.filter((edge) => getEdgeValue(edge) === 'line');
+      const xs = vertex.edges.filter((edge) => getEdgeValue(edge) === 'x');
+      if (lines.length > 2) {
+        return { text: `three lines would meet at ${namer.corner(vertex)}`, premises: factsOf(lines.slice(0, 3)) };
+      }
+      if (lines.length === 1 && xs.length === vertex.edges.length - 1) {
+        return {
+          text: `the line on ${namer.edge(lines[0])} would dead-end at ${namer.corner(vertex)}`,
+          premises: factsOf([...lines, ...xs]),
+        };
+      }
+    }
+
+    for (const [sector, id] of sectorFacts) {
+      const values = [sector.edge, sector.next.edge].map(getEdgeValue);
+      if (values.every((value) => value !== null)) {
+        const count = values.filter((value) => value === 'line').length;
+        const allowed = (facts[id] as { allowed: number[] }).allowed;
+        if (!allowed.includes(count)) {
+          return {
+            text: `of ${namer.sectorEdges(sector)}, ${
+              count === 1 ? 'one'
+              : count === 2 ? 'both'
+              : 'neither'
+            } would have a line, but ${sectorAllowedPhrase(allowed)}`,
+            premises: [id, ...factsOf([sector.edge, sector.next.edge])],
+          };
+        }
+      }
+    }
+
+    // Lines closing a loop (which can't be the whole solution while other edges are undecided)
+    const lineEdges = [...edgeFacts.keys()].filter((edge) => getEdgeValue(edge) === 'line');
+    for (const edge of lineEdges) {
+      const previous = new Map<TVertex, TEdge | null>([[edge.start, null]]);
+      const queue = [edge.start];
+      while (queue.length && !previous.has(edge.end)) {
+        const vertex = queue.shift()!;
+        for (const next of vertex.edges) {
+          const other = next.getOtherVertex(vertex);
+          if (next !== edge && getEdgeValue(next) === 'line' && !previous.has(other)) {
+            previous.set(other, next);
+            queue.push(other);
+          }
+        }
+      }
+      if (previous.has(edge.end)) {
+        const loop = [edge];
+        let vertex = edge.end;
+        while (previous.get(vertex)) {
+          const loopEdge = previous.get(vertex)!;
+          loop.push(loopEdge);
+          vertex = loopEdge.getOtherVertex(vertex);
+        }
+        return { text: `the lines on ${namer.edges(loop)} would close a small separate loop`, premises: factsOf(loop) };
+      }
+    }
+
+    // Colours that don't add up: two cells that would have to be both the same colour and different colours (only once
+    // nothing else follows, since a rule about lines is easier to see)
+    if (includeColours) {
+      for (let i = 0; i < colourLinks.length; i++) {
+        const link = colourLinks[i];
+        colourLinks.splice(i, 1);
+        const other = findColourRelation(link.a, link.b);
+        colourLinks.splice(i, 0, link);
+        if (other && other.same !== link.same) {
+          return {
+            text: `${namer.cell(link.a)} and ${namer.cell(link.b)} would need to be both the same colour and different colours`,
+            premises: [link.fact, ...other.path.map((otherLink) => otherLink.fact)],
+          };
+        }
+      }
+    }
+
+    return null;
+  };
+
+  /**
+   * Explains a conclusion the deductions can't reach directly, by contradiction: assume the opposite, follow the same
+   * deductions until a rule breaks, then undo the assumption and record the conclusion (with the steps that led to the
+   * broken rule). Returns the explanation, if it found one (the caller records the conclusion).
+   */
+  type Claim = { kind: 'edge'; edge: TEdge; value: EdgeValue } | { kind: 'colour'; a: Cell; b: Cell; same: boolean };
+  const explainByContradiction = (claim: Claim): { text: string; premises: number[] } | null => {
+    const snapshot = { facts: facts.length, steps: steps.length, colourLinks: colourLinks.length };
+
+    // Assume the opposite
+    if (claim.kind === 'edge') {
+      addEdgeFact(claim.edge, claim.value === 'line' ? 'x' : 'line', [], null);
+    } else {
+      const id =
+        facts.push({ kind: 'colour', a: claim.a, b: claim.b, same: !claim.same, premises: [], step: null }) - 1;
+      colourLinks.push({ a: claim.a, b: claim.b, same: !claim.same, fact: id });
+    }
+    let found = findBrokenRule();
+    for (let iteration = 0; iteration < 200 && !found; iteration++) {
+      if (!deductions.some((deduction) => deduction())) {
+        found = findBrokenRule(true);
+        break;
+      }
+      found = findBrokenRule();
+    }
+
+    let text: string | null = null;
+    const basePremises = new Set<number>();
+    if (found) {
+      // The steps (under the assumption) that the broken rule depends on, and the earlier facts they used
+      const usedSteps = new Set<number>();
+      const usedFacts = new Set<number>();
+      const visit = (factId: number) => {
+        if (usedFacts.has(factId)) {
+          return;
+        }
+        usedFacts.add(factId);
+        if (factId < snapshot.facts) {
+          basePremises.add(factId);
+          return;
+        }
+        const fact = facts[factId];
+        if (fact.step !== null && !usedSteps.has(fact.step)) {
+          usedSteps.add(fact.step);
+          steps[fact.step].premises.forEach(visit);
+        }
+        fact.premises.forEach(visit);
+      };
+      found.premises.forEach(visit);
+
+      // Each step briefly, by what it leads to (the reasons are the same few rules as everywhere else), and then the
+      // rule that breaks
+      const consequences: { value: EdgeValue; edges: TEdge[] }[] = [];
+      for (const step of [...usedSteps].sort((a, b) => a - b)) {
+        const produced = facts.filter(
+          (fact, id) => id >= snapshot.facts && fact.step === step && usedFacts.has(id) && fact.kind === 'edge',
+        ) as { edge: TEdge; value: EdgeValue }[];
+        for (const value of ['line', 'x'] as EdgeValue[]) {
+          const edges = produced.filter((fact) => fact.value === value).map((fact) => fact.edge);
+          if (edges.length) {
+            // Merge with the previous consequence if it's the same kind
+            const last = consequences[consequences.length - 1];
+            if (last && last.value === value) {
+              last.edges.push(...edges);
+            } else {
+              consequences.push({ value, edges });
+            }
+          }
+        }
+      }
+      const consequenceTexts = consequences.map(({ value, edges }) =>
+        value === 'line' ?
+          `${namer.edges(edges)} would ${edges.length === 1 ? 'have a line' : 'have lines'}`
+        : `${namer.edges(edges)} couldn't ${edges.length === 1 ? 'have a line' : 'have lines'}`,
+      );
+      const assumption =
+        claim.kind === 'edge' ?
+          `If ${namer.edge(claim.edge)} ${claim.value === 'line' ? 'had no line' : 'had a line'}`
+        : `If ${namer.cell(claim.a)} and ${namer.cell(claim.b)} were ${claim.same ? 'different colours' : 'the same colour'}`;
+      const result =
+        claim.kind === 'edge' ?
+          `So it ${claim.value === 'line' ? 'must have a line' : "can't have a line"}.`
+        : `So they're ${claim.same ? 'the same colour' : 'different colours'}.`;
+      text = `${assumption}, ${joinList([...consequenceTexts, found.text])}. ${result}`;
+    }
+
+    // Undo the assumption and everything that followed from it
+    facts.length = snapshot.facts;
+    steps.length = snapshot.steps;
+    colourLinks.length = snapshot.colourLinks;
+    for (const map of [edgeFacts, sectorFacts] as Map<unknown, number>[]) {
+      for (const [key, id] of map) {
+        if (id >= snapshot.facts) {
+          map.delete(key);
+        }
+      }
+    }
+    contradiction = false;
+    broken = null;
+
+    return text ? { text: text, premises: [...basePremises] } : null;
+  };
+
+  const runDeductions = () => {
+    for (let iteration = 0; iteration < 200 && !contradiction && !allTargetsReached(); iteration++) {
+      if (!deductions.some((deduction) => deduction())) {
+        break;
+      }
+    }
+  };
+  runDeductions();
+
+  // Conclusions the deductions don't reach directly: explain the one with the shortest proof by contradiction, then
+  // continue from there (often the rest then follow directly)
+  for (let round = 0; round < 20 && !contradiction && !allTargetsReached(); round++) {
+    const claims: Claim[] = [
+      ...[...newLineEdges, ...newXEdges]
+        .filter((edge) => getEdgeValue(edge) === null)
+        .map((edge): Claim => ({ kind: 'edge', edge, value: newLineEdges.includes(edge) ? 'line' : 'x' })),
+      ...newColourRelations
+        .filter((relation) => !findColourRelation(relation.a, relation.b))
+        .map((relation): Claim => ({ kind: 'colour', ...relation })),
+    ];
+    let best: { claim: Claim; text: string; premises: number[] } | null = null;
+    for (const claim of claims) {
+      const proof = explainByContradiction(claim);
+      if (proof && (!best || proof.text.length < best.text.length)) {
+        best = { claim, ...proof };
+      }
+    }
+    if (!best) {
       break;
     }
+    const step = addStep(best.text, best.premises);
+    if (best.claim.kind === 'edge') {
+      addEdgeFact(best.claim.edge, best.claim.value, best.premises, step);
+    } else {
+      const { a, b, same } = best.claim;
+      const id = facts.push({ kind: 'colour', a, b, same, premises: best.premises, step }) - 1;
+      colourLinks.push({ a, b, same, fact: id });
+    }
+    runDeductions();
   }
 
   /*
@@ -1074,7 +1374,14 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
     if (found && found.same === relation.same) {
       const premises = found.path.map((link) => link.fact);
       targetFacts.push(...premises);
-      colourSteps.push(addStep(`So ${describeColourPath(relation.a, relation.b, found)}.`, premises));
+      // (Unless it was shown directly, e.g. by contradiction)
+      if (
+        found.path.length > 1 ||
+        facts[found.path[0].fact].kind !== 'colour' ||
+        facts[found.path[0].fact].step === null
+      ) {
+        colourSteps.push(addStep(`So ${describeColourPath(relation.a, relation.b, found)}.`, premises));
+      }
     } else {
       missingConclusions.push(describeColourRelation(relation.a, relation.b, relation.same));
     }
@@ -1125,9 +1432,7 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
         `This uses the fact that the puzzle has only one solution: otherwise this area could be finished in two different ways, giving more than one solution. That decides ${joinList(missingConclusions)}.`,
       );
     } else {
-      reasoning.push(
-        `For ${joinList(missingConclusions)}: every other way the loop could pass through this area breaks a rule (a number, a branching or dead-end line, or a separate loop).`,
-      );
+      reasoning.push(`(No short explanation found for ${joinList(missingConclusions)}.)`);
     }
   }
 
