@@ -13,6 +13,7 @@ import { isPatternRuleValid } from '../pattern-rule/isPatternRuleValid.ts';
 import { ActionableRuleEmbedding } from './ActionableRuleEmbedding.ts';
 
 import { compressByteArray, decompressByteArray } from '../../../util/compression.ts';
+import { lzmaDecompressBase64 } from '../../../util/lzmaDecompress.ts';
 
 import _ from '../../../workarounds/_.ts';
 import assert, { assertEnabled } from '../../../workarounds/assert.ts';
@@ -943,7 +944,10 @@ export class BinaryRuleCollection {
 
   // NOTE: Assumes that the typed array is "full but exact length", as we clip it during serialization.
   public static deserialize(serialized: SerializedBinaryRuleCollection): BinaryRuleCollection {
-    const data = decompressByteArray(serialized.rules);
+    const data =
+      serialized.rulesFormat === 'lzma' ?
+        lzmaDecompressBase64(serialized.rules)
+      : decompressByteArray(serialized.rules);
     if (!data) {
       throw new Error('Failed to decompress rules!');
     }
@@ -999,5 +1003,7 @@ export class BinaryRuleCollection {
 export type SerializedBinaryRuleCollection = {
   patternBoards: string[]; // serializePatternBoard / deserializePatternBoard, hopefully the board name often
   rules: string; // base64? compressed?
+  // How rules is compressed: deflate by default (as serialize() writes it), or 'lzma' (see bin/compress-rule-data.js)
+  rulesFormat?: string;
   highlander: boolean;
 };

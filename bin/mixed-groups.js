@@ -40,4 +40,7 @@ os.setPriority(os.constants.priority.PRIORITY_LOW);
   }
 
   await disposeBrowser(browser);
+
+  // The workers load these, so they're compressed further
+  console.log('Now run: node bin/compress-rule-data.js');
 })();
