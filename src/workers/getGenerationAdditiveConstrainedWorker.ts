@@ -1,4 +1,4 @@
-import GenerationAdditiveConstrainedWorker from './generationAdditiveConstrainedWorker.ts?worker';
+import { createWorker } from './createWorker.ts';
 
 import { TEmitter, TReadOnlyProperty, TinyProperty } from 'scenerystack/axon';
 
@@ -45,7 +45,10 @@ export const generationAdditiveConstrainedWorkerLoadedProperty = new TinyPropert
 
 export const getGenerationAdditiveConstrainedWorker = (): Worker => {
   if (!generationAdditiveConstrainedWorker) {
-    generationAdditiveConstrainedWorker = new GenerationAdditiveConstrainedWorker();
+    generationAdditiveConstrainedWorker = createWorker(
+      '/src/workers/generationAdditiveConstrainedWorker.ts',
+      'generationAdditiveConstrainedWorker.js',
+    );
 
     generationAdditiveConstrainedWorker?.addEventListener('message', (event) => {
       if (event.data.type === 'generation-additive-constrained-worker-loaded') {
