@@ -24,7 +24,7 @@ import DifficultyLevel from '../model/generator/DifficultyLevel.ts';
 import { explainPatternAnnotation } from '../model/pattern/explain/explainPatternAnnotation.ts';
 import EditMode, { eraserEnabledProperty, tryToSetEditMode } from '../model/puzzle/EditMode.ts';
 import HintState from '../model/puzzle/HintState.ts';
-import PuzzleModel from '../model/puzzle/PuzzleModel.ts';
+import PuzzleModel, { ValidationResult } from '../model/puzzle/PuzzleModel.ts';
 import { TPropertyPuzzle } from '../model/puzzle/TPuzzle.ts';
 import { getStartupPuzzleModel } from '../model/puzzle/getStartupPuzzleModel.ts';
 import { getSolvablePropertyPuzzle } from '../model/solver/SATSolver.ts';
@@ -36,6 +36,7 @@ import { workaroundResolveStep } from '../util/sleep.ts';
 import ControlBarNode from '../view/ControlBarNode.ts';
 import EditModeBarNode from '../view/EditModeBarNode.ts';
 import { HintStateNode } from '../view/HintStateNode.ts';
+import { MessageNode } from '../view/MessageNode.ts';
 import { OfflineUpdateNode } from '../view/OfflineUpdateNode.ts';
 import PanDragMode, { panDragModeProperty } from '../view/PanDragMode.ts';
 import PuzzleContainerNode from '../view/PuzzleContainerNode.ts';
@@ -124,6 +125,8 @@ Multilink.multilink([currentTheme.navbarBackgroundColorProperty], (color) => {
 const stepEmitter = new TinyEmitter<[number]>();
 const viewContext = new ViewContext(layoutBoundsProperty, glassPane, stepEmitter);
 
+const messageNode = new MessageNode(viewContext);
+
 const controlBarNode = new ControlBarNode(puzzleModelProperty, viewContext, {
   // Require the complete data for now
   loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>, generationDifficulty?: DifficultyLevel): void => {
@@ -132,6 +135,18 @@ const controlBarNode = new ControlBarNode(puzzleModelProperty, viewContext, {
       puzzleModelProperty.value = new PuzzleModel(solvablePropertyPuzzle, {
         generationDifficulty: generationDifficulty ?? null,
       });
+    }
+  },
+  onValidated: (result: ValidationResult): void => {
+    if (result.type === 'solved') {
+      messageNode.show('The puzzle is solved!');
+    } else if (result.type === 'correct') {
+      messageNode.show('No mistakes so far.');
+    } else {
+      const moves = result.movesUndone === 1 ? 'one move' : `${result.movesUndone} moves`;
+      messageNode.show(
+        `Found a mistake, so the puzzle couldn't be solved from there. Undid ${moves} to get back to the last point without mistakes (Redo brings ${result.movesUndone === 1 ? 'it' : 'them'} back).`,
+      );
     }
   },
 });
@@ -199,10 +214,21 @@ layoutBoundsProperty.lazyLink((bounds) => {
 });
 scene.addChild(mainBox);
 scene.addChild(hintStatusNode);
+scene.addChild(messageNode);
 scene.addChild(glassPane);
 
 ManualConstraint.create(scene, [controlBarNode, hintStatusNode], (controlBarProxy, hintTipProxy) => {
   hintTipProxy.centerTop = controlBarProxy.centerBottom.plusXY(0, 5);
+});
+ManualConstraint.create(scene, [controlBarNode, messageNode], (controlBarProxy, messageProxy) => {
+  messageProxy.centerTop = controlBarProxy.centerBottom.plusXY(0, 5);
+});
+
+// Hints take the message's place
+hintStateProperty.lazyLink((hintState) => {
+  if (hintState !== HintState.DEFAULT) {
+    messageNode.hide();
+  }
 });
 
 display.initializeEvents();

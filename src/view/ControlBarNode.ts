@@ -32,13 +32,16 @@ import { TStructure } from '../model/board/core/TStructure.ts';
 import { TCompleteData } from '../model/data/combined/TCompleteData.ts';
 import DifficultyLevel from '../model/generator/DifficultyLevel.ts';
 import HintState from '../model/puzzle/HintState.ts';
-import PuzzleModel, { showUndoRedoAllProperty } from '../model/puzzle/PuzzleModel.ts';
+import PuzzleModel, { ValidationResult, showUndoRedoAllProperty } from '../model/puzzle/PuzzleModel.ts';
 import { TPropertyPuzzle } from '../model/puzzle/TPuzzle.ts';
 
 export type ControlBarNodeOptions = {
   // TODO: better forwarding of this option
   // The difficulty it was generated at, if it was generated
   loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>, generationDifficulty?: DifficultyLevel) => void;
+
+  // Called with the result when the puzzle is validated
+  onValidated?: (result: ValidationResult) => void;
 };
 
 // TODO: support a background node with more complexity in the future?
@@ -221,12 +224,13 @@ export default class ControlBarNode extends HBox {
           }),
         ),
         new TextPushButton(
-          'Solve',
+          'Validate',
           combineOptions<TextPushButtonOptions>({}, commonButtonOptions, {
-            accessibleName: 'Solve',
+            accessibleName: 'Validate',
             listener: () => {
               if (puzzleModelProperty.value) {
-                puzzleModelProperty.value.onUserRequestSolve();
+                const result = puzzleModelProperty.value.onUserValidate();
+                options.onValidated?.(result);
               }
             },
 

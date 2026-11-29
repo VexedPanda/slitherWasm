@@ -118,6 +118,14 @@ export const highlightIncorrectMovesDelayProperty = new LocalStorageNumberProper
   0.7,
 );
 
+export type ValidationResult =
+  // The puzzle is already solved
+  | { type: 'solved' }
+  // Nothing marked so far contradicts the solution
+  | { type: 'correct' }
+  // There were mistakes, so the puzzle was rewound (undone) to the latest point without any
+  | { type: 'rewound'; movesUndone: number };
+
 export type PendingFaceColor = {
   face: TFace | null;
   color: TFaceColor;
@@ -950,6 +958,34 @@ export default class PuzzleModel<
     this.pendingActionSectorProperty.value = null;
 
     this.updateState();
+  }
+
+  /**
+   * Checks the puzzle for mistakes (marks that contradict its solution). If there are any, it can't be solved from here,
+   * so this undoes moves until it can (the undone moves stay available to redo).
+   */
+  public onUserValidate(): ValidationResult {
+    this.clearPendingAction();
+    this.clearPendingHint();
+
+    if (this.isSolvedProperty.value) {
+      return { type: 'solved' };
+    }
+
+    const position = this.stackPositionProperty.value;
+    let correctPosition = position;
+    while (correctPosition > 0 && !this.stack[correctPosition].correctnessState.isCorrect()) {
+      correctPosition--;
+    }
+
+    if (correctPosition === position) {
+      return { type: 'correct' };
+    }
+
+    this.stackPositionProperty.value = correctPosition;
+    this.updateState();
+
+    return { type: 'rewound', movesUndone: position - correctPosition };
   }
 
   public onUserRequestSolve(): void {
