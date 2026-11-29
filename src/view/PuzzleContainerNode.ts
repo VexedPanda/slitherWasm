@@ -19,6 +19,7 @@ import {
   SizableOptions,
 } from 'scenerystack/scenery';
 
+import { TBoard } from '../model/board/core/TBoard.ts';
 import { showLayoutTestProperty } from '../model/board/layout/layout.ts';
 import { isFaceColorOutsideAvailableEditModeProperty } from '../model/puzzle/EditMode.ts';
 import PuzzleModel from '../model/puzzle/PuzzleModel.ts';
@@ -33,8 +34,26 @@ export type PuzzleContainerNodeOptions = SelfOptions & ParentOptions;
 
 const PUZZLE_PADDING = 20;
 
-// By default, zoom in so the puzzle is this many times the usable height of the play area
-const DEFAULT_ZOOM_HEIGHT_MULTIPLIER = 2;
+// By default, zoom in so the play area shows half of (the puzzle's height + this many cells) vertically
+const DEFAULT_ZOOM_EXTRA_CELLS = 6;
+
+// The size of a cell (average distance between neighbouring cell centers), and the puzzle's height in cells
+const getBoardCellMetrics = (board: TBoard): { cellSize: number; heightInCells: number } => {
+  let total = 0;
+  let count = 0;
+  for (const edge of board.edges) {
+    if (edge.forwardFace && edge.reversedFace) {
+      total += edge.forwardFace.viewCoordinates.distance(edge.reversedFace.viewCoordinates);
+      count++;
+    }
+  }
+  const cellSize = count ? total / count : 1;
+
+  const ys = board.vertices.map((vertex) => vertex.viewCoordinates.y);
+  const height = ys.length ? Math.max(...ys) - Math.min(...ys) : 0;
+
+  return { cellSize: cellSize, heightInCells: height / cellSize };
+};
 
 class PuzzlePanZoomListener extends AnimatedPanZoomListener {
   // Immediately (without animating) scales the target about a point in its parent's coordinate frame
@@ -240,14 +259,17 @@ export default class PuzzleContainerNode extends Sizable(Node) {
       return;
     }
 
-    // Bounds of the puzzle when not zoomed
-    const puzzleHeight = this.puzzleNode.bounds.height;
     const usableHeight = height - PUZZLE_PADDING * 2;
     if (usableHeight <= 0) {
       return;
     }
 
-    const scale = Math.max(1, (DEFAULT_ZOOM_HEIGHT_MULTIPLIER * usableHeight) / puzzleHeight);
+    // Show half of (the puzzle's height + a few cells), but never zoom out past the whole puzzle
+    const { cellSize, heightInCells } = getBoardCellMetrics(this.puzzleNode.puzzleModel.puzzle.board);
+    const visibleHeight = ((heightInCells + DEFAULT_ZOOM_EXTRA_CELLS) / 2) * cellSize;
+    // The puzzle's scale when not zoomed (it's scaled to fit the play area)
+    const unzoomedScale = this.puzzleNode.getScaleVector().y;
+    const scale = Math.max(1, usableHeight / (visibleHeight * unzoomedScale));
     this.zoomListener.jumpToScale(scale, new Vector2(width / 2, height / 2));
     this.defaultZoomMatrix = this.puzzleWrapper.matrix.copy();
   }
