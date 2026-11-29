@@ -1,6 +1,7 @@
 import { currentTheme } from './Theme.ts';
 import { ViewContext } from './ViewContext.ts';
 
+import { Bounds2 } from 'scenerystack/dot';
 import { optionize } from 'scenerystack/phet-core';
 import { AlignBox, Node, Rectangle } from 'scenerystack/scenery';
 import { Panel, PanelOptions } from 'scenerystack/sun';
@@ -35,8 +36,9 @@ export class PopupNode extends Node {
 
     const barrier = new Rectangle({ fill: currentTheme.barrierColorProperty });
     this.addChild(barrier);
-    viewContext.layoutBoundsProperty.link((layoutBounds) => {
-      barrier.rectBounds = layoutBounds;
+    // The whole window, including any area outside the layout bounds (e.g. under an iPhone's status bar)
+    viewContext.layoutBoundsProperty.link(() => {
+      barrier.rectBounds = new Bounds2(0, 0, window.innerWidth, window.innerHeight);
     });
 
     if (options.allowBarrierClickToHide) {
