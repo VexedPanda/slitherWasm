@@ -1138,7 +1138,7 @@ const computeExplanation = (annotation: PatternAnnotation): PatternExplanation =
 export const patternExplanationToText = (explanation: PatternExplanation): string =>
   [
     explanation.given.length ? `Given: ${explanation.given.join(' ')}` : '',
-    explanation.conclusions.length ? `So: ${explanation.conclusions.join(' ')}` : '',
+    explanation.conclusions.length ? `Solution: ${explanation.conclusions.join(' ')}` : '',
     explanation.reasoning.length ? `Why: ${explanation.reasoning.join(' ')}` : '',
   ]
     .filter((text) => text)
