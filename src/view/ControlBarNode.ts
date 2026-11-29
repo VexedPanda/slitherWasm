@@ -30,13 +30,15 @@ import {
 
 import { TStructure } from '../model/board/core/TStructure.ts';
 import { TCompleteData } from '../model/data/combined/TCompleteData.ts';
+import DifficultyLevel from '../model/generator/DifficultyLevel.ts';
 import HintState from '../model/puzzle/HintState.ts';
 import PuzzleModel, { showUndoRedoAllProperty } from '../model/puzzle/PuzzleModel.ts';
 import { TPropertyPuzzle } from '../model/puzzle/TPuzzle.ts';
 
 export type ControlBarNodeOptions = {
   // TODO: better forwarding of this option
-  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>) => void;
+  // The difficulty it was generated at, if it was generated
+  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>, generationDifficulty?: DifficultyLevel) => void;
 };
 
 // TODO: support a background node with more complexity in the future?

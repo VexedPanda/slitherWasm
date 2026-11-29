@@ -52,7 +52,8 @@ import {
 } from '../workers/nextPuzzlePreGenerator.ts';
 
 type SelfOptions = {
-  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>) => void;
+  // The difficulty it was generated at, if it was generated
+  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>, generationDifficulty?: DifficultyLevel) => void;
 };
 
 export type GenerateNodeOptions = SelfOptions & HBoxOptions;
@@ -421,7 +422,7 @@ export class GenerateNode extends HBox {
         const canSolveDifficulty = canSolveDifficultyProperty.value;
 
         const loadGeneratedPuzzle = (solvedPuzzle: TSolvedPuzzle<TStructure, TCompleteData>) => {
-          options.loadPuzzle(BasicPuzzle.fromSolvedPuzzle(solvedPuzzle));
+          options.loadPuzzle(BasicPuzzle.fromSolvedPuzzle(solvedPuzzle), canSolveDifficulty);
 
           startPreGeneratingPuzzle(generator, parameters, canSolveDifficulty);
         };

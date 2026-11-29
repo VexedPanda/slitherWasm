@@ -1,6 +1,11 @@
+import type { RuleGroupLimit } from '../wasm/compilePatternRules.ts';
+
 import { enableAssert } from 'scenerystack/assert';
 
 import { CompleteValidator } from '../model/data/combined/CompleteValidator.ts';
+import { TCompleteData } from '../model/data/combined/TCompleteData.ts';
+import { TAnnotatedAction } from '../model/data/core/TAnnotatedAction.ts';
+import { getHintRules } from '../model/generator/difficultyRuleGroups.ts';
 import { deserializeSolvablePuzzle } from '../model/puzzle/deserializeSolvablePuzzle.ts';
 import { DifficultySolver } from '../model/solver/DifficultySolver.ts';
 import { InvalidStateError } from '../model/solver/errors/InvalidStateError.ts';
@@ -33,77 +38,81 @@ self.addEventListener('message', (event) => {
 
     const puzzle = deserializeSolvablePuzzle(serializedSolvablePuzzle)!;
 
-    const state = puzzle.stateProperty.value;
     const board = puzzle.board;
 
-    const solver = new DifficultySolver(board, state, {
-      solveEdges: solveEdges,
-      solveFaceColors: solveColors,
-      solveSectors: solveSectors,
-      solveVertexState: solveVertexState,
-      solveFaceState: solveFaceState,
-      cutoffDifficulty: Number.POSITIVE_INFINITY,
-    });
+    // The rules of the difficulty the puzzle was generated at (if known), so hints match them
+    const hintRules = getHintRules(data.difficulty ?? null);
 
-    console.log(data);
+    const findHint = (ruleGroups: RuleGroupLimit[] | null): TAnnotatedAction<TCompleteData> | null => {
+      const state = puzzle.stateProperty.value.clone();
 
-    try {
-      let action = solver.nextAction();
-
-      console.log(action);
-
-      while (action) {
-        const validator = new CompleteValidator(board, state, puzzle.solution.solvedState);
-        let valid = true;
-        try {
-          action.apply(validator);
-        } catch (e) {
-          if (e instanceof InvalidStateError) {
-            valid = false;
-          } else {
-            throw e;
-          }
-        }
-
-        if (!valid) {
-          console.error('invalid action', action);
-        }
-        console.log(valid ? 'valid' : 'INVALID', action);
-
-        if (
-          isAnnotationDisplayed(
-            action.annotation,
-            solveEdges,
-            solveColors,
-            solveSectors,
-            solveVertexState,
-            solveFaceState,
-          )
-        ) {
-          console.log('displayed');
-          self.postMessage({
-            type: 'hint-response',
-            id: id,
-            action: action.serializeAction(),
+      try {
+        while (true) {
+          const solver = new DifficultySolver(board, state, {
+            solveEdges: solveEdges,
+            solveFaceColors: solveColors,
+            solveSectors: solveSectors,
+            solveVertexState: solveVertexState,
+            solveFaceState: solveFaceState,
+            cutoffDifficulty: Number.POSITIVE_INFINITY,
+            ruleGroups: ruleGroups,
+            allowHighlander: hintRules.allowHighlander,
           });
-          console.log(action.annotation);
-          return;
-        } else {
-          console.log('not displayed, searching again');
+          const action = solver.nextAction();
+          solver.dispose();
+
+          if (!action) {
+            return null;
+          }
+
+          const validator = new CompleteValidator(board, state, puzzle.solution.solvedState);
+          try {
+            action.apply(validator);
+          } catch (e) {
+            if (e instanceof InvalidStateError) {
+              console.error('invalid action', action);
+            } else {
+              throw e;
+            }
+          }
+
+          if (
+            isAnnotationDisplayed(
+              action.annotation,
+              solveEdges,
+              solveColors,
+              solveSectors,
+              solveVertexState,
+              solveFaceState,
+            )
+          ) {
+            return action;
+          }
+
+          // Not displayed, so apply it and search again
           action.apply(state);
-          action = solver.nextAction();
+        }
+      } catch (e) {
+        if (e instanceof InvalidStateError) {
+          console.error(e);
+          return null;
+        } else {
+          throw e;
         }
       }
+    };
 
-      // if ( !this.pendingHintActionProperty.value ) {
-      //   console.log( 'no recommended actions' );
-      // }
-    } catch (e) {
-      if (e instanceof InvalidStateError) {
-        console.error(e);
-      } else {
-        throw e;
-      }
+    // If the generation rules find nothing (e.g. their sector rules are excluded by the display settings), fall back to
+    // all rules (still without highlander rules if the difficulty excludes them)
+    const action = findHint(hintRules.groups) ?? (hintRules.groups ? findHint(null) : null);
+
+    if (action) {
+      self.postMessage({
+        type: 'hint-response',
+        id: id,
+        action: action.serializeAction(),
+      });
+      return;
     }
 
     console.log('no action');

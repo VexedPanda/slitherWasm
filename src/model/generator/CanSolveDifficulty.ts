@@ -22,6 +22,7 @@ import { SimpleVertexSolver } from '../solver/SimpleVertexSolver.ts';
 import { iterateSolverFactory } from '../solver/TSolver.ts';
 import { InvalidStateError } from '../solver/errors/InvalidStateError.ts';
 import { standardSolverFactory } from '../solver/standardSolverFactory.ts';
+import { EASY_GROUPS, HARD_GROUPS, MEDIUM_GROUPS, withoutHighlander } from './difficultyRuleGroups.ts';
 
 import { Enumeration, EnumerationValue } from 'scenerystack/phet-core';
 
@@ -30,16 +31,6 @@ type CanSolve = (board: TBoard, state: TState<TCompleteData>) => boolean;
 // EASY, MEDIUM and HARD are checked by the WebAssembly core (wasm/src/cansolve.rs, and wasm/src/engine.rs for HARD's
 // larger rule set), with the same rules as their TS solvers
 type WasmCheck = { canSolve: CanSolve; getRules: (board: TBoard) => WasmDifficultyRules };
-
-// The rule groups of EASY and MEDIUM (each difficulty's rules include the easier ones', see generator.rs)
-const EASY_GROUPS: RuleGroupLimit[] = [{ group: generalEdgeMixedGroup, size: 120 }];
-const MEDIUM_GROUPS: RuleGroupLimit[] = [
-  { group: generalEdgeSectorMixedGroup, size: 50 },
-  { group: generalEdgeMixedGroup, size: 360 },
-];
-// Without the rules that assume uniqueness (subsets of the difficulties' rules), see WasmDifficultyRules.sound
-const withoutHighlander = (groups: RuleGroupLimit[]): RuleGroupLimit[] =>
-  groups.map((limit) => ({ ...limit, withoutHighlander: true }));
 
 const wasmCheck = (
   difficulty: string,
@@ -233,11 +224,7 @@ export default class CanSolveDifficulty extends EnumerationValue {
     },
     wasmCheck(
       'HARD',
-      [
-        { group: generalEdgeColorMixedGroup, size: 600 },
-        { group: generalEdgeSectorMixedGroup, size: 100 },
-        { group: generalEdgeMixedGroup, size: 1000 },
-      ],
+      HARD_GROUPS,
       true,
       { key: 'MEDIUM', groups: MEDIUM_GROUPS },
       { key: 'MEDIUM-sound', groups: withoutHighlander(MEDIUM_GROUPS), only: false },
