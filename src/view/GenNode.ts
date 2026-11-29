@@ -8,11 +8,13 @@ import { HBox, HSeparator, Node, VBox } from 'scenerystack/scenery';
 
 import { TStructure } from '../model/board/core/TStructure.ts';
 import { TCompleteData } from '../model/data/combined/TCompleteData.ts';
+import DifficultyLevel from '../model/generator/DifficultyLevel.ts';
 import { BasicPuzzle } from '../model/puzzle/BasicPuzzle.ts';
 import { TPropertyPuzzle } from '../model/puzzle/TPuzzle.ts';
 
 export type GenNodeOptions = {
-  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>) => void;
+  // The difficulty it was generated at, if it was generated
+  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>, generationDifficulty?: DifficultyLevel) => void;
 };
 
 export class GenNode extends PopupNode {
@@ -26,10 +28,10 @@ export class GenNode extends PopupNode {
           new Node({
             children: [
               new GenerateNode(viewContext, {
-                loadPuzzle: (puzzle) => {
+                loadPuzzle: (puzzle, generationDifficulty) => {
                   this.hide();
 
-                  options.loadPuzzle(puzzle);
+                  options.loadPuzzle(puzzle, generationDifficulty);
                 },
                 preferredWidth: 700,
                 preferredHeight: 300, // TODO: change this once we have... more generators?

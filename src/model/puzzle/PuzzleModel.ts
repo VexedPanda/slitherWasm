@@ -25,6 +25,7 @@ import SectorState from '../data/sector-state/SectorState.ts';
 import { SectorStateSetAction } from '../data/sector-state/SectorStateSetAction.ts';
 import { TSector } from '../data/sector-state/TSector.ts';
 import { simpleRegionIsSolved } from '../data/simple-region/TSimpleRegionData.ts';
+import DifficultyLevel from '../generator/DifficultyLevel.ts';
 import { satSolve } from '../solver/SATSolver.ts';
 import { AnnotatedSolverFactory, iterateSolverFactory, withSolverFactory } from '../solver/TSolver.ts';
 import { autoSolveEnabledProperty } from '../solver/autoSolver.ts';
@@ -125,6 +126,17 @@ export type PendingFaceColor = {
 export type PuzzleModelOptions = {
   style?: TPuzzleStyle;
   initialTimeElapsed?: number;
+
+  // The difficulty the puzzle was generated at, if known (hints then use the same rules)
+  generationDifficulty?: DifficultyLevel | null;
+};
+
+// Saved alongside puzzleString
+const PUZZLE_DIFFICULTY_KEY = 'puzzleDifficulty';
+
+export const loadSavedPuzzleDifficulty = (): DifficultyLevel | null => {
+  const name = localStorage.getItem(PUZZLE_DIFFICULTY_KEY);
+  return DifficultyLevel.enumeration.values.find((difficulty) => difficulty.name === name) ?? null;
 };
 
 // TODO: instead of State, do Data (and we'll TState it)???
@@ -170,6 +182,8 @@ export default class PuzzleModel<
 
   public readonly style: TPuzzleStyle;
 
+  public readonly generationDifficulty: DifficultyLevel | null;
+
   public readonly lineDrag: LineDrag;
   public readonly faceDrag: FaceDrag;
 
@@ -181,6 +195,7 @@ export default class PuzzleModel<
       {
         style: currentPuzzleStyle,
         initialTimeElapsed: 0,
+        generationDifficulty: null,
       },
       providedOptions,
     );
@@ -190,6 +205,7 @@ export default class PuzzleModel<
     super();
 
     this.style = style;
+    this.generationDifficulty = options.generationDifficulty;
     this.timeElapsedProperty.value = options.initialTimeElapsed;
 
     this.lineDrag = new LineDrag(puzzle.board);
@@ -324,7 +340,14 @@ export default class PuzzleModel<
 
     this.puzzle.stateProperty.value = this.stack[this.stackPositionProperty.value].state;
 
-    saveSoon(() => localStorage.setItem('puzzleString', puzzleToCompressedString(this.puzzle)));
+    saveSoon(() => {
+      localStorage.setItem('puzzleString', puzzleToCompressedString(this.puzzle));
+      if (this.generationDifficulty) {
+        localStorage.setItem(PUZZLE_DIFFICULTY_KEY, this.generationDifficulty.name);
+      } else {
+        localStorage.removeItem(PUZZLE_DIFFICULTY_KEY);
+      }
+    });
   }
 
   private wipeStackTop(): void {
@@ -1027,6 +1050,7 @@ export default class PuzzleModel<
       solveSectors: solveSectors,
       solveVertexState: solveVertexState,
       solveFaceState: solveFaceState,
+      difficulty: this.generationDifficulty?.name ?? null,
       serializedSolvablePuzzle: serializedSolvablePuzzle(this.puzzle),
     });
 

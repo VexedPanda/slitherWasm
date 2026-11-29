@@ -1,8 +1,10 @@
+import type { RuleGroupLimit } from '../../wasm/compilePatternRules.ts';
 import { TBoard } from '../board/core/TBoard.ts';
 import { TCompleteData } from '../data/combined/TCompleteData.ts';
 import { TAnnotatedAction } from '../data/core/TAnnotatedAction.ts';
 import { getAnnotationDifficultyB } from '../data/core/TAnnotation.ts';
 import { TState } from '../data/core/TState.ts';
+import { BinaryMixedRuleGroup } from '../pattern/collection/BinaryMixedRuleGroup.ts';
 import { generalAllMixedGroup } from '../pattern/collection/generalAllMixedGroup.ts';
 import { generalColorMixedGroup } from '../pattern/collection/generalColorMixedGroup.ts';
 import { generalEdgeColorMixedGroup } from '../pattern/collection/generalEdgeColorMixedGroup.ts';
@@ -42,8 +44,39 @@ export type DifficultySolverOptions<Data extends TCompleteData> = {
   solveFaceState: boolean;
   cutoffDifficulty: number;
 
+  // If provided, only these pattern rules are used (the groups of them that the solve options above allow)
+  ruleGroups?: RuleGroupLimit[] | null;
+
+  // Whether pattern rules that assume a unique solution ("highlander" rules) are used (default true)
+  allowHighlander?: boolean;
+
   // Can be passed in IF the state delta between this solver and the previous one includes no changes that pattern solvers would catch
   previousSolver?: DifficultySolver<Data> | null;
+};
+
+// The first `size` rules of a group, optionally without its highlander rules (cached, since filtering copies the rules)
+const withoutHighlanderCache = new Map<BinaryMixedRuleGroup, Map<number, BinaryMixedRuleGroup>>();
+const getLimitedGroup = (
+  group: BinaryMixedRuleGroup,
+  size: number,
+  withoutHighlander: boolean,
+): { group: BinaryMixedRuleGroup; size: number } => {
+  if (!withoutHighlander) {
+    return { group: group, size: size };
+  }
+
+  let sizeCache = withoutHighlanderCache.get(group);
+  if (!sizeCache) {
+    sizeCache = new Map();
+    withoutHighlanderCache.set(group, sizeCache);
+  }
+  let filtered = sizeCache.get(size);
+  if (!filtered) {
+    // Keeps the rules' order (sorted by difficulty), which getRuleCountWithDifficulty relies on
+    filtered = group.filterIndex((ruleIndex) => ruleIndex < size && !group.isRuleIndexHighlander(ruleIndex));
+    sizeCache.set(size, filtered);
+  }
+  return { group: filtered, size: filtered.size };
 };
 
 export class DifficultySolver<Data extends TCompleteData> implements TSolver<Data, TAnnotatedAction<Data>> {
@@ -55,13 +88,21 @@ export class DifficultySolver<Data extends TCompleteData> implements TSolver<Dat
   public constructor(board: TBoard, state: TState<Data>, options: DifficultySolverOptions<Data>) {
     const boardPatternBoard = BoardPatternBoard.get(board);
 
-    const groups = [
+    const enabledGroups = [
       ...(options.solveEdges && options.solveFaceColors && options.solveSectors ? [generalAllMixedGroup] : []),
       ...(options.solveEdges && options.solveSectors ? [generalEdgeSectorMixedGroup] : []),
       ...(options.solveEdges && options.solveFaceColors ? [generalEdgeColorMixedGroup] : []),
       ...(options.solveFaceColors && !options.solveEdges ? [generalColorMixedGroup] : []),
       ...(options.solveEdges ? [generalEdgeMixedGroup] : []),
     ];
+
+    const allowHighlander = options.allowHighlander ?? true;
+    const groups =
+      options.ruleGroups ?
+        options.ruleGroups
+          .filter((limit) => enabledGroups.includes(limit.group))
+          .map((limit) => getLimitedGroup(limit.group, limit.size, !!limit.withoutHighlander || !allowHighlander))
+      : enabledGroups.map((group) => getLimitedGroup(group, group.size, !allowHighlander));
 
     const solverFactories = [
       () => new SafeEdgeToSimpleRegionSolver(board, state),
@@ -160,9 +201,12 @@ export class DifficultySolver<Data extends TCompleteData> implements TSolver<Dat
         ]
       : []),
 
-      ...groups.map((group) => {
+      ...groups.map(({ group, size }) => {
         return (maxDifficulty: number) => {
-          const ruleCount = group.getRuleCountWithDifficulty(Math.min(options.cutoffDifficulty, maxDifficulty));
+          const ruleCount = Math.min(
+            size,
+            group.getRuleCountWithDifficulty(Math.min(options.cutoffDifficulty, maxDifficulty)),
+          );
           // console.log('size', ruleCount, 'of', group.size, 'for maxDifficulty', maxDifficulty);
 
           return BinaryPatternSolver.fromGroup(board, boardPatternBoard, state, group, ruleCount);

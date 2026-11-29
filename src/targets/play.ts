@@ -11,6 +11,7 @@ import SlitherQueryParameters from '../SlitherQueryParameters.ts';
 import { TStructure } from '../model/board/core/TStructure.ts';
 import { showLayoutTestProperty } from '../model/board/layout/layout.ts';
 import { TCompleteData } from '../model/data/combined/TCompleteData.ts';
+import DifficultyLevel from '../model/generator/DifficultyLevel.ts';
 import EditMode, { eraserEnabledProperty, tryToSetEditMode } from '../model/puzzle/EditMode.ts';
 import HintState from '../model/puzzle/HintState.ts';
 import PuzzleModel from '../model/puzzle/PuzzleModel.ts';
@@ -114,10 +115,12 @@ const viewContext = new ViewContext(layoutBoundsProperty, glassPane, stepEmitter
 
 const controlBarNode = new ControlBarNode(puzzleModelProperty, viewContext, {
   // Require the complete data for now
-  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>): void => {
+  loadPuzzle: (puzzle: TPropertyPuzzle<TStructure, TCompleteData>, generationDifficulty?: DifficultyLevel): void => {
     const solvablePropertyPuzzle = getSolvablePropertyPuzzle(puzzle.board, puzzle.stateProperty.value);
     if (solvablePropertyPuzzle) {
-      puzzleModelProperty.value = new PuzzleModel(solvablePropertyPuzzle);
+      puzzleModelProperty.value = new PuzzleModel(solvablePropertyPuzzle, {
+        generationDifficulty: generationDifficulty ?? null,
+      });
     }
   },
 });
