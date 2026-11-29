@@ -218,7 +218,8 @@ const sectorWithColorToEdgeSolverFactoryProperty = new DerivedProperty(
 
 export const getBasicLinesPuzzleStyleWithTheme = (theme: TRuntimeTheme): TPuzzleStyle => {
   return {
-    ...getPartialPuzzleStyle(true, false, false, false, basicSolverFactoryProperty),
+    // Cells can be painted inside/outside here, so (as with Lines and Colors) colors auto-solve the edges between them
+    ...getPartialPuzzleStyle(true, false, false, false, basicWithColorToEdgeSolverFactoryProperty),
     theme: theme,
 
     // TODO: Control directly what "edit bar" options are available
