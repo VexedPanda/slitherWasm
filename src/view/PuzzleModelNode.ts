@@ -1,5 +1,6 @@
 import { AnnotationNode } from './AnnotationNode.ts';
 import { CorrectnessStateNode } from './CorrectnessStateNode.ts';
+import { announce } from './accessibility/announce.ts';
 import PuzzleNode from './puzzle/PuzzleNode.ts';
 
 import { Multilink } from 'scenerystack/axon';
@@ -93,6 +94,8 @@ export default class PuzzleModelNode<
         lastAnnotationNode = annotationNode;
 
         options.focusNodeCallback(annotationNode);
+
+        announce(`Hint: ${annotationNode.description ?? 'shown on the puzzle.'}`);
       }
     };
     this.disposeEmitter.addListener(() => {
