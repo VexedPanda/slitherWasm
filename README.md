@@ -12,12 +12,27 @@ and moves the hot puzzle logic (solving and generation) into a Rust → WebAssem
 
 ## Offline
 
-Playing and creating puzzles works offline once a page has been opened: `offline/vite-plugin-offline.js` writes a
-service worker (`dist/sw.js`, from the `offline/sw.js` template) that precaches `play.html` and everything it can load,
-except puzzle scanning (OpenCV and Tesseract, many megabytes). Scanning and the other pages are cached the first time
-they're used, so they work offline after that. Tesseract.js (OCR for scanning) is pointed at local copies of its worker,
-core and English training data under `tesseract/` instead of its default CDN. The dev server doesn't use the service
-worker.
+Playing and creating puzzles works offline once a page has been opened, and updates only download when you ask:
+
+- `offline/vite-plugin-offline.js` copies the service worker (`offline/sw.js`) to `dist/sw.js` unchanged, and writes
+  `dist/offline-manifest.json`: every file of the build with a hash of its contents and its size, and which files to
+  precache (`play.html` and everything it can load, except puzzle scanning, which is OpenCV and Tesseract, many
+  megabytes). Since `sw.js` doesn't change between deploys, browsers (which re-check it on every launch) don't install
+  anything new on their own.
+- The first visit precaches those files in the background after the page has loaded. Scanning and the other pages are
+  cached the first time they're used, so they work offline after that.
+- Files are stored by content hash, and the service worker serves exactly the files of the installed build's manifest
+  (chunk names aren't content-hashed, so this keeps a page from mixing two builds).
+- At most once a day, the play page fetches the manifest (about 6 KB, bypassing the HTTP cache) to see whether there's a
+  newer build. If there is, it shows "Update available (size)", the size of the files whose contents changed. Tapping
+  it downloads only those (plus changed versions of on-demand files already in use, e.g. the scanner), switches to the
+  new build once everything is there, deletes files no longer referenced, and reloads. Until then the installed version
+  keeps working, offline too.
+- Installs from before this scheme (one cache per build) are migrated on their first update, reusing every file whose
+  contents still match.
+
+Tesseract.js (OCR for scanning) is pointed at local copies of its worker, core and English training data under
+`tesseract/` instead of its default CDN. The dev server doesn't use the service worker.
 
 ## WebAssembly core
 

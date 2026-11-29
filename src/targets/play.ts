@@ -25,6 +25,7 @@ import { workaroundResolveStep } from '../util/sleep.ts';
 import ControlBarNode from '../view/ControlBarNode.ts';
 import EditModeBarNode from '../view/EditModeBarNode.ts';
 import { HintStateNode } from '../view/HintStateNode.ts';
+import { OfflineUpdateNode } from '../view/OfflineUpdateNode.ts';
 import PanDragMode, { panDragModeProperty } from '../view/PanDragMode.ts';
 import PuzzleContainerNode from '../view/PuzzleContainerNode.ts';
 import { controlBarMargin, currentTheme } from '../view/Theme.ts';
@@ -125,6 +126,9 @@ const editModeBarNode = new EditModeBarNode(viewContext);
 
 const viewStyleBarNode = new ViewStyleBarNode(viewContext);
 
+// Only shown when a newer version is available (it's only downloaded when tapped)
+const offlineUpdateNode = new OfflineUpdateNode();
+
 const hintStatusNode = new HintStateNode(
   viewContext,
   hintStateProperty,
@@ -149,6 +153,10 @@ const mainBox = new VBox({
         grow: 1,
       },
       children: [puzzleContainerNode, topologicalContainerNode],
+    }),
+    new AlignBox(offlineUpdateNode, {
+      margin: controlBarMargin,
+      visibleProperty: offlineUpdateNode.visibleProperty,
     }),
     new AlignBox(viewStyleBarNode, {
       margin: controlBarMargin,
