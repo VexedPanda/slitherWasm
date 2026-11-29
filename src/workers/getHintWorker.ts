@@ -1,4 +1,4 @@
-import HintWorker from './hintWorker.ts?worker';
+import { createWorker } from './createWorker.ts';
 
 import { TinyProperty } from 'scenerystack/axon';
 
@@ -8,7 +8,7 @@ export const hintWorkerLoadedProperty = new TinyProperty(false);
 
 export const getHintWorker = (): Worker => {
   if (!hintWorker) {
-    hintWorker = new HintWorker();
+    hintWorker = createWorker('/src/workers/hintWorker.ts', 'hintWorker.js');
 
     hintWorker?.addEventListener('message', (event) => {
       if (event.data.type === 'hint-worker-loaded') {

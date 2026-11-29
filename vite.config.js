@@ -12,6 +12,12 @@ import offline from './offline/vite-plugin-offline.js';
 
 let chunkId = 0;
 
+// Entry name (and file name, see entryFileNames) => source
+const WORKER_ENTRIES = {
+  hintWorker: '/src/workers/hintWorker.ts',
+  generationAdditiveConstrainedWorker: '/src/workers/generationAdditiveConstrainedWorker.ts',
+};
+
 // The window => self rewrites below let our own code run in web workers. They're skipped for dependencies, which handle
 // workers themselves (and e.g. paper.js would break, since it declares its own window variable).
 const appOnly = (plugin) => ({
@@ -105,10 +111,15 @@ export default defineConfig({
         hooks: '/hooks.html',
         'test/model-tests': '/test/model-tests.html',
         'test/correctness-tests': '/test/correctness-tests.html',
+
+        // Module workers, started by src/workers/createWorker.ts. As entries here (rather than `?worker` imports, which
+        // are bundled separately), they share chunks, e.g. the pattern rule data both of them load.
+        ...WORKER_ENTRIES,
       },
       output: {
         chunkFileNames: () => `chunk-${chunkId++}.js`,
-        entryFileNames: () => `entry-${chunkId++}.js`,
+        // Workers keep their names, since createWorker() refers to them by name
+        entryFileNames: (chunk) => (chunk.name in WORKER_ENTRIES ? `${chunk.name}.js` : `entry-${chunkId++}.js`),
       },
       plugins: [
         unassert({
