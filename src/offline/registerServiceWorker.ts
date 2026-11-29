@@ -65,7 +65,9 @@ export const registerServiceWorker = (): void => {
       }
       if (data.status === 'ready') {
         offlineUpdateStatusProperty.value = { status: 'ready' };
-        window.location.reload();
+        // Load the page afresh (rather than location.reload(), which can leave an iOS home-screen app on a black screen),
+        // after a moment so the worker has finished up
+        setTimeout(() => window.location.replace(window.location.href), 250);
       } else if (data.status === 'available' || data.status === 'downloading') {
         offlineUpdateStatusProperty.value =
           data.status === 'available' ?
