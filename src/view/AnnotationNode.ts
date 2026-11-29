@@ -15,10 +15,17 @@ import { TEdge } from '../model/board/core/TEdge.ts';
 import { TVertex } from '../model/board/core/TVertex.ts';
 import { TAnnotation } from '../model/data/core/TAnnotation.ts';
 import { DisplayEmbedding } from '../model/pattern/embedding/DisplayEmbedding.ts';
+import {
+  explainPatternAnnotation,
+  patternExplanationToText,
+} from '../model/pattern/explain/explainPatternAnnotation.ts';
 
 import _ from '../workarounds/_.ts';
 
 export class AnnotationNode extends Node {
+  // Text describing the hint (for screen readers, and shown next to it where there's room), if any
+  public readonly description: string | null;
+
   public constructor(
     public readonly board: TBoard,
     public readonly annotation: TAnnotation,
@@ -28,11 +35,14 @@ export class AnnotationNode extends Node {
     additionalContentLayoutBounds: Bounds2 | null = null,
   ) {
     let children: Node[];
+    let description: string | null = null;
 
-    const addStringDescription = (description: string): void => {
+    const addStringDescription = (text: string): void => {
+      description = text;
+
       if (additionalContentLayoutBounds) {
         const stringNode = new Panel(
-          new UIRichText(description, {
+          new UIRichText(text, {
             scale: 0.02,
             lineWrap: 200,
           }),
@@ -332,6 +342,9 @@ export class AnnotationNode extends Node {
         // temporaryInPlaceNode,
       ];
 
+      // The detailed text is shown in the hint panel (where it's readable on small screens), not next to the diagram
+      description = patternExplanationToText(explainPatternAnnotation(annotation));
+
       if (additionalContentLayoutBounds) {
         const displayEmbedding = DisplayEmbedding.getDisplayEmbeddingFromRule(
           annotation.rule,
@@ -422,6 +435,8 @@ export class AnnotationNode extends Node {
       children: children,
       pickable: annotation.type === 'Pattern' ? null : false,
     });
+
+    this.description = description;
 
     this.disposeEmitter.addListener(() => disposeActions.forEach((action) => action()));
   }

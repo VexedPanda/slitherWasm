@@ -1,7 +1,15 @@
 import '../main.css';
 
 import { enableAssert } from 'scenerystack/assert';
-import { DynamicProperty, Multilink, Property, TReadOnlyProperty, TinyEmitter, TinyProperty } from 'scenerystack/axon';
+import {
+  DerivedProperty,
+  DynamicProperty,
+  Multilink,
+  Property,
+  TReadOnlyProperty,
+  TinyEmitter,
+  TinyProperty,
+} from 'scenerystack/axon';
 import { Bounds2 } from 'scenerystack/dot';
 import { platform } from 'scenerystack/phet-core';
 import { AlignBox, Display, HBox, ManualConstraint, Node, VBox, globalKeyStateTracker } from 'scenerystack/scenery';
@@ -11,7 +19,9 @@ import SlitherQueryParameters from '../SlitherQueryParameters.ts';
 import { TStructure } from '../model/board/core/TStructure.ts';
 import { showLayoutTestProperty } from '../model/board/layout/layout.ts';
 import { TCompleteData } from '../model/data/combined/TCompleteData.ts';
+import { TAnnotation } from '../model/data/core/TAnnotation.ts';
 import DifficultyLevel from '../model/generator/DifficultyLevel.ts';
+import { explainPatternAnnotation } from '../model/pattern/explain/explainPatternAnnotation.ts';
 import EditMode, { eraserEnabledProperty, tryToSetEditMode } from '../model/puzzle/EditMode.ts';
 import HintState from '../model/puzzle/HintState.ts';
 import PuzzleModel from '../model/puzzle/PuzzleModel.ts';
@@ -32,6 +42,7 @@ import PuzzleContainerNode from '../view/PuzzleContainerNode.ts';
 import { controlBarMargin, currentTheme } from '../view/Theme.ts';
 import { ViewContext } from '../view/ViewContext.ts';
 import ViewStyleBarNode from '../view/ViewStyleBarNode.ts';
+import { announce } from '../view/accessibility/announce.ts';
 import { glassPane } from '../view/glassPane.ts';
 import { currentPuzzleStyle, showPuzzleStyleProperty } from '../view/puzzle/puzzleStyles.ts';
 import { scene } from '../view/scene.ts';
@@ -132,15 +143,25 @@ const viewStyleBarNode = new ViewStyleBarNode(viewContext);
 // Only shown when a newer version is available (it's only downloaded when tapped)
 const offlineUpdateNode = new OfflineUpdateNode();
 
+const displayedAnnotationProperty = new DynamicProperty(puzzleModelProperty, {
+  derive: (puzzleModel: PuzzleModel | null): TReadOnlyProperty<TAnnotation | null> => {
+    return puzzleModel ? puzzleModel.displayedAnnotationProperty : new TinyProperty(null);
+  },
+}) as TReadOnlyProperty<TAnnotation | null>;
+
 const hintStatusNode = new HintStateNode(
   viewContext,
   hintStateProperty,
   () => {
     puzzleModelProperty.value?.onUserApplyHint();
+    announce('Hint applied.');
   },
   () => {
     puzzleModelProperty.value?.onUserClearHint();
   },
+  new DerivedProperty([displayedAnnotationProperty], (annotation) =>
+    annotation?.type === 'Pattern' ? explainPatternAnnotation(annotation) : null,
+  ),
 );
 
 const mainBox = new VBox({
