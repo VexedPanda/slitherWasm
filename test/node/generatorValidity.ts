@@ -14,9 +14,12 @@ import { GenerationProgressEvent } from '../../src/model/generator/GenerationPro
 import { TSolvedPuzzle } from '../../src/model/generator/TSolvedPuzzle.ts';
 import { generateAdditiveConstrained } from '../../src/model/generator/generateAdditiveConstrained.ts';
 import { satSolveMiniSat } from '../../src/model/solver/MiniSatSolver.ts';
+import { seedRandom } from './seedRandom.ts';
 
 import { TinyEmitter, TinyProperty } from 'scenerystack/axon';
 import { dotRandom } from 'scenerystack/dot';
+
+seedRandom();
 
 const count = Number(process.argv[2] ?? 3);
 const MIN_TOUCHED_FRACTION = 0.5;
