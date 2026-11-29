@@ -233,13 +233,45 @@ hintStateProperty.lazyLink((hintState) => {
 
 display.initializeEvents();
 
+// The page covers the whole screen (viewport-fit=cover), including under an iPhone's status bar and home indicator,
+// where iOS draws over it (e.g. darkening the top edge in a home-screen app). Keep the controls inside the safe area:
+// measured from the CSS safe-area insets, while the display (in the toolbar's background color) still fills the screen.
+const safeAreaProbe = document.createElement('div');
+safeAreaProbe.id = 'safe-area-probe';
+Object.assign(safeAreaProbe.style, {
+  position: 'fixed',
+  top: '0',
+  left: '0',
+  width: '0',
+  height: '0',
+  visibility: 'hidden',
+  pointerEvents: 'none',
+  padding: 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)',
+});
+document.body.appendChild(safeAreaProbe);
+const getSafeAreaInsets = () => {
+  const style = window.getComputedStyle(safeAreaProbe);
+  const inset = (value: string) => parseFloat(value) || 0;
+  return {
+    top: inset(style.paddingTop),
+    right: inset(style.paddingRight),
+    bottom: inset(style.paddingBottom),
+    left: inset(style.paddingLeft),
+  };
+};
+
 let resizePending = true;
 const resize = () => {
   resizePending = false;
 
-  const layoutBounds = new Bounds2(0, 0, window.innerWidth, window.innerHeight);
-  display.setWidthHeight(layoutBounds.width, layoutBounds.height);
-  layoutBoundsProperty.value = layoutBounds;
+  const insets = getSafeAreaInsets();
+  display.setWidthHeight(window.innerWidth, window.innerHeight);
+  layoutBoundsProperty.value = new Bounds2(
+    insets.left,
+    insets.top,
+    window.innerWidth - insets.right,
+    window.innerHeight - insets.bottom,
+  );
 
   if (platform.mobileSafari) {
     window.scrollTo(0, 0);
