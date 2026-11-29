@@ -14,9 +14,12 @@ import { generateFaceAdditive } from '../../src/model/generator/generateFaceAddi
 import { satSolveMiniSat as satSolve } from '../../src/model/solver/MiniSatSolver.ts';
 import { MaximumSolverIterationsError } from '../../src/model/solver/errors/MaximumSolverIterationsError.ts';
 import { wasmSolve } from '../../src/wasm/slitherCore.ts';
+import { seedRandom } from './seedRandom.ts';
 
 import { TinyEmitter, TinyProperty } from 'scenerystack/axon';
 import { dotRandom } from 'scenerystack/dot';
+
+seedRandom();
 
 const trials = Number(process.argv[2] ?? 200);
 // Also generate a few large puzzles with the WebAssembly solver, and check MiniSat agrees they're unique (CDCL bugs, e.g.
