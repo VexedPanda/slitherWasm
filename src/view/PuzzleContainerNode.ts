@@ -3,6 +3,7 @@ import TopologicalPuzzleNode from './TopologicalPuzzleNode.ts';
 import { TPuzzleStyle } from './puzzle/TPuzzleStyle.ts';
 import { hookPuzzleBackgroundListeners } from './puzzle/hookPuzzleBackgroundListeners.ts';
 import { currentPuzzleStyle } from './puzzle/puzzleStyles.ts';
+import { PuzzleView, getPuzzleViewIdentifier, loadPuzzleView, savePuzzleView } from './savedPuzzleView.ts';
 
 import { Multilink, TReadOnlyProperty } from 'scenerystack/axon';
 import { Bounds2, Matrix3, Vector2 } from 'scenerystack/dot';
@@ -56,11 +57,12 @@ const getBoardCellMetrics = (board: TBoard): { cellSize: number; heightInCells: 
 };
 
 class PuzzlePanZoomListener extends AnimatedPanZoomListener {
-  // Immediately (without animating) scales the target about a point in its parent's coordinate frame
-  public jumpToScale(scale: number, center: Vector2): void {
-    this.matrixProperty.value = Matrix3.translation(center.x, center.y)
+  // Immediately (without animating) scales the target, and moves its local point to a point in its parent's coordinate
+  // frame (as closely as the scale limits and pan bounds allow)
+  public jumpTo(scale: number, localPoint: Vector2, parentPoint: Vector2): void {
+    this.matrixProperty.value = Matrix3.translationFromVector(parentPoint)
       .timesMatrix(Matrix3.scaling(this.limitScale(scale)))
-      .timesMatrix(Matrix3.translation(-center.x, -center.y));
+      .timesMatrix(Matrix3.translationFromVector(localPoint.negated()));
     this.correctReposition();
 
     // Private in the type declarations, but needed so the animation doesn't pull us back to the previous scale
@@ -77,9 +79,18 @@ export default class PuzzleContainerNode extends Sizable(Node) {
   private puzzleNode: PuzzleModelNode | null = null;
   private zoomListener: PuzzlePanZoomListener;
 
-  // The transform from the last time we applied the default zoom. While the user hasn't changed it, we'll reapply the
-  // default zoom on layout changes. null if we need to apply it (e.g. a new puzzle).
-  private defaultZoomMatrix: Matrix3 | null = null;
+  // Where the user has zoomed/scrolled to, or null if they haven't changed it from the default zoom
+  private view: PuzzleView | null = null;
+  private isViewSaved = true;
+  private readonly persistView: boolean;
+
+  // The transform and play area size from the last time we applied the view (or default zoom). null if we need to apply
+  // it (e.g. a new puzzle).
+  private appliedMatrix: Matrix3 | null = null;
+  private appliedSize: Vector2 | null = null;
+
+  // Whether we're changing the transform (instead of the user)
+  private isAdjustingTransform = false;
 
   public constructor(
     public readonly puzzleModelProperty: TReadOnlyProperty<PuzzleModel | null>,
@@ -95,6 +106,9 @@ export default class PuzzleContainerNode extends Sizable(Node) {
 
     // TODO: isolate out these options
     super(options);
+
+    // The topological view is only for testing, and would overwrite the main one
+    this.persistView = !options.topological;
 
     this.backgroundRect = new Rectangle({
       fill: style.theme.playAreaBackgroundColorProperty,
@@ -132,6 +146,7 @@ export default class PuzzleContainerNode extends Sizable(Node) {
     this.zoomListener = new PuzzlePanZoomListener(this.puzzleWrapper, {
       maxScale: 10,
     });
+    this.zoomListener.matrixProperty.lazyLink(() => this.onTransformChanged());
     // display.addInputListener( this.zoomListener );
     this.addInputListener(this.zoomListener);
 
@@ -185,8 +200,14 @@ export default class PuzzleContainerNode extends Sizable(Node) {
           }
         }
 
+        this.isAdjustingTransform = true;
         this.zoomListener.resetTransform();
-        this.defaultZoomMatrix = null;
+        this.isAdjustingTransform = false;
+
+        this.view = puzzleModel && this.persistView ? loadPuzzleView(getPuzzleViewIdentifier(puzzleModel)) : null;
+        this.isViewSaved = true;
+        this.appliedMatrix = null;
+        this.appliedSize = null;
 
         this.updateLayout();
       },
@@ -195,9 +216,42 @@ export default class PuzzleContainerNode extends Sizable(Node) {
 
   public step(dt: number): void {
     this.zoomListener.step(2 * dt);
+
+    // At most once per frame. Not delayed further, since the app can be closed at any time.
+    if (!this.isViewSaved && this.view && this.puzzleNode) {
+      this.isViewSaved = true;
+      savePuzzleView(getPuzzleViewIdentifier(this.puzzleNode.puzzleModel), this.view);
+    }
+  }
+
+  private onTransformChanged(): void {
+    // A press without any movement also sets the (same) transform
+    if (
+      this.isAdjustingTransform ||
+      !this.puzzleNode ||
+      !this.appliedMatrix ||
+      !this.appliedSize ||
+      this.appliedMatrix.equalsEpsilon(this.puzzleWrapper.matrix, 1e-8)
+    ) {
+      return;
+    }
+
+    this.appliedMatrix = this.puzzleWrapper.matrix.copy();
+    const matrix = this.puzzleWrapper.matrix.timesMatrix(this.puzzleNode.matrix);
+    this.view = {
+      center: matrix.inverted().timesVector2(this.appliedSize.timesScalar(0.5)),
+      scale: matrix.getScaleVector().y,
+    };
+    this.isViewSaved = !this.persistView;
   }
 
   private updateLayout(): void {
+    this.isAdjustingTransform = true;
+    this.layoutContents();
+    this.isAdjustingTransform = false;
+  }
+
+  private layoutContents(): void {
     const width = this.localPreferredWidth;
     const height = this.localPreferredHeight;
 
@@ -241,7 +295,7 @@ export default class PuzzleContainerNode extends Sizable(Node) {
       this.zoomListener.setTargetBounds(bounds);
       this.zoomListener.setPanBounds(bounds);
 
-      this.applyDefaultZoom(width, height);
+      this.applyView(width, height);
     } else {
       const workaroundBounds = new Bounds2(0, 0, 5, 5);
       this.zoomListener.setTargetBounds(workaroundBounds);
@@ -249,19 +303,38 @@ export default class PuzzleContainerNode extends Sizable(Node) {
     }
   }
 
-  private applyDefaultZoom(width: number, height: number): void {
-    if (this.defaultZoomMatrix && !this.defaultZoomMatrix.equalsEpsilon(this.puzzleWrapper.matrix, 1e-8)) {
-      // The user has zoomed or panned, don't override that
-      return;
-    }
-
+  // Shows what the user was last looking at (at the same size), or the default zoom if they haven't changed it
+  private applyView(width: number, height: number): void {
     if (!this.puzzleNode || !this.puzzleNode.bounds.isValid() || this.puzzleNode.bounds.height <= 0) {
       return;
     }
 
+    const size = new Vector2(width, height);
+    if (this.view && this.appliedSize?.equals(size)) {
+      // Already applied, don't interrupt the user
+      return;
+    }
+
+    const scale = this.view ? this.view.scale / this.puzzleNode.getScaleVector().y : this.getDefaultZoom(height);
+    if (scale === null) {
+      return;
+    }
+
+    const viewCenter = size.timesScalar(0.5);
+    const center = this.view ? this.puzzleNode.matrix.timesVector2(this.view.center) : viewCenter;
+    this.zoomListener.jumpTo(scale, center, viewCenter);
+    this.appliedMatrix = this.puzzleWrapper.matrix.copy();
+    this.appliedSize = size;
+  }
+
+  private getDefaultZoom(height: number): number | null {
+    if (!this.puzzleNode) {
+      return null;
+    }
+
     const usableHeight = height - PUZZLE_PADDING * 2;
     if (usableHeight <= 0) {
-      return;
+      return null;
     }
 
     // Show half of (the puzzle's height + a few cells), but never zoom out past the whole puzzle
@@ -269,9 +342,7 @@ export default class PuzzleContainerNode extends Sizable(Node) {
     const visibleHeight = ((heightInCells + DEFAULT_ZOOM_EXTRA_CELLS) / 2) * cellSize;
     // The puzzle's scale when not zoomed (it's scaled to fit the play area)
     const unzoomedScale = this.puzzleNode.getScaleVector().y;
-    const scale = Math.max(1, usableHeight / (visibleHeight * unzoomedScale));
-    this.zoomListener.jumpToScale(scale, new Vector2(width / 2, height / 2));
-    this.defaultZoomMatrix = this.puzzleWrapper.matrix.copy();
+    return Math.max(1, usableHeight / (visibleHeight * unzoomedScale));
   }
 
   private updatePuzzleNodeLayout(puzzleNode: PuzzleModelNode): void {
